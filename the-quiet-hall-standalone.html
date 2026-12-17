@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>The Quiet Hall — Standalone</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #03050a; color: #f8fafc;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    touch-action: none;
+  }
+  canvas { display: block; width: 100vw; height: 100vh; }
+
+  /* Compact HUD (Mobile-friendly so descriptions never block the view) */
+  #minimap {
+    position: fixed; top: 8px; left: 8px;
+    width: 96px; height: 96px;
+    border-radius: 10px;
+    border: 1.5px solid rgba(148, 163, 184, 0.45);
+    background: rgba(5, 9, 18, 0.82);
+    z-index: 15;
+  }
+  #hud-stats {
+    position: fixed; top: 8px; right: 8px;
+    display: flex; flex-direction: column; gap: 4px; align-items: flex-end;
+    z-index: 15; pointer-events: none;
+  }
+  .pill {
+    background: rgba(9, 14, 28, 0.78);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 8px; padding: 4px 8px;
+    font-size: 11px; font-weight: 800; letter-spacing: 0.02em;
+    backdrop-filter: blur(6px);
+  }
+  #toast {
+    position: fixed; top: 14%; left: 50%; transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.88);
+    border: 1px solid rgba(250, 204, 21, 0.65);
+    color: #fef08a; padding: 6px 12px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 800; z-index: 20;
+    opacity: 0; transition: opacity 0.2s; pointer-events: none;
+    white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+
+  /* Mobile Controls (compact corners) */
+  #mobile-controls {
+    position: fixed; bottom: 10px; left: 10px; right: 10px;
+    display: flex; justify-content: space-between; align-items: flex-end;
+    z-index: 18; pointer-events: none;
+  }
+  #dpad {
+    display: grid; grid-template-columns: repeat(3, 42px); grid-template-rows: repeat(2, 42px);
+    gap: 4px; pointer-events: auto;
+  }
+  .ctrl-btn {
+    background: rgba(15, 23, 42, 0.68);
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    color: #f8fafc; border-radius: 10px;
+    font-size: 13px; font-weight: 800;
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; touch-action: none;
+  }
+  .ctrl-btn:active, .ctrl-btn.active {
+    background: rgba(56, 189, 248, 0.42);
+    border-color: #7dd3fc;
+  }
+  #action-btns {
+    display: flex; flex-direction: column; gap: 6px; pointer-events: auto;
+  }
+  .act-row { display: flex; gap: 6px; }
+  .act-btn {
+    padding: 9px 11px; border-radius: 10px;
+    font-size: 11px; font-weight: 900;
+    background: rgba(15, 23, 42, 0.72);
+    border: 1px solid rgba(148, 163, 184, 0.45);
+    color: #e2e8f0; cursor: pointer;
+  }
+  .act-btn.on { background: rgba(250, 204, 21, 0.28); border-color: #facc15; color: #fef08a; }
+
+  /* Start / Game Over Overlay (compact for phones) */
+  #overlay {
+    position: fixed; inset: 0; z-index: 30;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(2, 4, 10, 0.82); padding: 14px;
+  }
+  #overlay.hidden { display: none; }
+  .panel {
+    width: 100%; max-width: 340px;
+    background: rgba(12, 18, 34, 0.96);
+    border: 1px solid rgba(56, 189, 248, 0.45);
+    border-radius: 16px; padding: 16px; text-align: center;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.85);
+  }
+  .panel h1 {
+    font-size: 22px; font-weight: 900; margin-bottom: 6px;
+    background: linear-gradient(90deg, #fff, #7dd3fc, #facc15);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .panel p {
+    font-size: 11px; line-height: 1.4; color: #cbd5e1; margin-bottom: 10px;
+  }
+  .legend {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 4px;
+    text-align: left; font-size: 10px; color: #cbd5e1;
+    background: rgba(5, 9, 20, 0.65); padding: 8px; border-radius: 10px;
+    margin-bottom: 12px;
+  }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 4px; }
+  #start-btn {
+    width: 100%; padding: 11px; border: none; border-radius: 10px;
+    background: linear-gradient(135deg, #0284c7, #7c3aed);
+    color: #fff; font-size: 13.5px; font-weight: 900; cursor: pointer;
+  }
+  #bar-wrap { width: 92px; height: 6px; background: rgba(255,255,255,0.12); border-radius: 99px; overflow: hidden; margin-top: 2px; }
+  #hp-bar { height: 100%; width: 100%; background: #4ade80; transition: width 0.15s; }
+  #st-bar { height: 100%; width: 100%; background: #38bdf8; }
+</style>
+</head>
+<body>
+
+<canvas id="game"></canvas>
+<canvas id="minimap" width="120" height="120"></canvas>
+
+<div id="hud-stats">
+  <div class="pill" id="lvl-pill">LVL 1 • KEYS 0/3</div>
+  <div class="pill">HP <span id="hp-txt">100</span>%<div id="bar-wrap"><div id="hp-bar"></div></div></div>
+  <div class="pill">STA <span id="st-txt">100</span>% • 🔦 <span id="bat-txt">100</span>%<div id="bar-wrap"><div id="st-bar"></div></div></div>
+</div>
+
+<div id="toast"></div>
+
+<div id="mobile-controls">
+  <div id="dpad">
+    <div></div>
+    <button class="ctrl-btn" data-dir="up">▲</button>
+    <div></div>
+    <button class="ctrl-btn" data-dir="left">◀</button>
+    <button class="ctrl-btn" data-dir="down">▼</button>
+    <button class="ctrl-btn" data-dir="right">▶</button>
+  </div>
+  <div id="action-btns">
+    <div class="act-row">
+      <button class="act-btn on" id="btn-light">🔦 Light</button>
+      <button class="act-btn" id="btn-crouch">Crouch</button>
+    </div>
+    <button class="act-btn" id="btn-sprint">Sprint</button>
+  </div>
+</div>
+
+<div id="overlay">
+  <div class="panel">
+    <h1 id="ov-title">THE QUIET HALL</h1>
+    <p id="ov-desc">Collect keys to unlock the green gate. Hide in vents to lose aggro. One hit from Megumi sends you back to Level 1.</p>
+    <div class="legend">
+      <div><span class="dot" style="background:#facc15"></span><b>Megumi</b> (→ Lvl 1)</div>
+      <div><span class="dot" style="background:#38bdf8"></span><b>Sasuke</b> (100% lethal)</div>
+      <div><span class="dot" style="background:#4ade80"></span>El Silbón (20%)</div>
+      <div><span class="dot" style="background:#ef4444"></span>Krampus (20%)</div>
+      <div><span class="dot" style="background:#fb923c"></span>Coyote Mimic (20%)</div>
+      <div><span class="dot" style="background:#2dd4bf"></span>Vents (Safe)</div>
+    </div>
+    <button id="start-btn">PLAY</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+const mm = document.getElementById("minimap");
+const mctx = mm.getContext("2d");
+
+let W = canvas.width = window.innerWidth;
+let H = canvas.height = window.innerHeight;
+window.addEventListener("resize", () => {
+  W = canvas.width = window.innerWidth;
+  H = canvas.height = window.innerHeight;
+});
+
+const WORLD = { w: 1200, h: 1200 };
+const WALLS = [
+  { x: 260, y: 240, w: 90, h: 90 },
+  { x: 555, y: 240, w: 90, h: 90 },
+  { x: 850, y: 240, w: 90, h: 90 },
+  { x: 260, y: 555, w: 90, h: 90 },
+  { x: 850, y: 555, w: 90, h: 90 },
+  { x: 260, y: 870, w: 90, h: 90 },
+  { x: 555, y: 870, w: 90, h: 90 },
+  { x: 850, y: 870, w: 90, h: 90 },
+];
+const VENTS = [
+  { x: 140, y: 140, r: 24 },
+  { x: 1060, y: 140, r: 24 },
+  { x: 140, y: 1060, r: 24 },
+  { x: 1060, y: 1060, r: 24 },
+];
+const EXIT_GATE = { x: 560, y: 16, w: 80, h: 28 };
+
+let state = {
+  running: false,
+  level: 1,
+  hp: 100,
+  stamina: 100,
+  battery: 100,
+  flashlight: true,
+  crouch: false,
+  sprint: false,
+  keysNeeded: 3,
+  keysCollected: 0,
+  hitCooldown: 0,
+  player: { x: 600, y: 1080, r: 13, angle: -Math.PI/2 },
+  keys: [],
+  enemies: [],
+  input: { up: false, down: false, left: false, right: false }
+};
+
+function showToast(msg) {
+  const t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(showToast._timer);
+  showToast._timer = setTimeout(() => t.classList.remove("show"), 1900);
+}
+
+function buildLevel(lvl, resetMsg) {
+  state.level = lvl;
+  state.keysNeeded = Math.min(12, lvl + 2);
+  state.keysCollected = 0;
+  state.player.x = 600;
+  state.player.y = 1080;
+  state.hp = 100;
+  state.stamina = 100;
+  state.battery = 100;
+  state.hitCooldown = 1.0;
+
+  // Spawn keys safely away from walls
+  state.keys = [];
+  for (let i = 0; i < state.keysNeeded; i++) {
+    let kx, ky, tries = 0;
+    do {
+      kx = 100 + Math.random() * (WORLD.w - 200);
+      ky = 120 + Math.random() * (WORLD.h - 240);
+      tries++;
+    } while (tries < 40 && (isWallHit(kx, ky, 22) || Math.hypot(kx - state.player.x, ky - state.player.y) < 120));
+    state.keys.push({ x: kx, y: ky, got: false });
+  }
+
+  const spdMult = 0.88 + (lvl - 1) * 0.04;
+  state.enemies = [
+    { name: "Megumi", color: "#facc15", x: 180, y: 180, r: 15, baseSpd: 142 * spdMult, dmg: "RESET" },
+    { name: "Sasuke", color: "#38bdf8", x: 1020, y: 180, r: 14, baseSpd: 128 * spdMult, dmg: 100 },
+    { name: "El Silbón", color: "#4ade80", x: 180, y: 600, r: 13, baseSpd: 108 * spdMult, dmg: 20 },
+    { name: "Krampus", color: "#ef4444", x: 1020, y: 600, r: 14, baseSpd: 104 * spdMult, dmg: 20 },
+    { name: "Coyote Mimic", color: "#fb923c", x: 600, y: 420, r: 12, baseSpd: 118 * spdMult, dmg: 20 },
+  ];
+
+  updateHUD();
+  if (resetMsg) showToast(resetMsg);
+}
+
+function isWallHit(x, y, r) {
+  for (const w of WALLS) {
+    const cx = Math.max(w.x, Math.min(x, w.x + w.w));
+    const cy = Math.max(w.y, Math.min(y, w.y + w.h));
+    if (Math.hypot(x - cx, y - cy) < r) return true;
+  }
+  return false;
+}
+
+function inVent(x, y) {
+  return VENTS.some(v => Math.hypot(x - v.x, y - v.y) < v.r + 8);
+}
+
+function updateHUD() {
+  document.getElementById("lvl-pill").textContent = `LVL ${state.level} • KEYS ${state.keysCollected}/${state.keysNeeded}`;
+  document.getElementById("hp-txt").textContent = Math.max(0, Math.round(state.hp));
+  document.getElementById("hp-bar").style.width = `${Math.max(0, state.hp)}%`;
+  document.getElementById("hp-bar").style.background = state.hp > 40 ? "#4ade80" : "#ef4444";
+  document.getElementById("st-txt").textContent = Math.round(state.stamina);
+  document.getElementById("st-bar").style.width = `${state.stamina}%`;
+  document.getElementById("bat-txt").textContent = Math.round(state.battery);
+}
+
+function endGame(title, desc) {
+  state.running = false;
+  document.getElementById("ov-title").textContent = title;
+  document.getElementById("ov-desc").textContent = desc;
+  document.getElementById("start-btn").textContent = "PLAY AGAIN";
+  document.getElementById("overlay").classList.remove("hidden");
+}
+
+// Controls
+const keyMap = { ArrowUp:"up", KeyW:"up", ArrowDown:"down", KeyS:"down", ArrowLeft:"left", KeyA:"left", ArrowRight:"right", KeyD:"right" };
+window.addEventListener("keydown", e => {
+  if (keyMap[e.code]) state.input[keyMap[e.code]] = true;
+  if (e.code === "ShiftLeft" || e.code === "ShiftRight") state.sprint = true;
+  if (e.code === "KeyC") toggleCrouch();
+  if (e.code === "KeyF") toggleLight();
+});
+window.addEventListener("keyup", e => {
+  if (keyMap[e.code]) state.input[keyMap[e.code]] = false;
+  if (e.code === "ShiftLeft" || e.code === "ShiftRight") state.sprint = false;
+});
+
+function toggleLight() {
+  state.flashlight = !state.flashlight;
+  document.getElementById("btn-light").classList.toggle("on", state.flashlight);
+}
+function toggleCrouch() {
+  state.crouch = !state.crouch;
+  document.getElementById("btn-crouch").classList.toggle("on", state.crouch);
+}
+document.getElementById("btn-light").addEventListener("click", toggleLight);
+document.getElementById("btn-crouch").addEventListener("click", toggleCrouch);
+const sprintBtn = document.getElementById("btn-sprint");
+sprintBtn.addEventListener("pointerdown", () => { state.sprint = true; sprintBtn.classList.add("on"); });
+sprintBtn.addEventListener("pointerup", () => { state.sprint = false; sprintBtn.classList.remove("on"); });
+sprintBtn.addEventListener("pointercancel", () => { state.sprint = false; sprintBtn.classList.remove("on"); });
+
+document.querySelectorAll("[data-dir]").forEach(btn => {
+  const dir = btn.dataset.dir;
+  btn.addEventListener("pointerdown", e => { e.preventDefault(); state.input[dir] = true; btn.classList.add("active"); });
+  btn.addEventListener("pointerup", () => { state.input[dir] = false; btn.classList.remove("active"); });
+  btn.addEventListener("pointerleave", () => { state.input[dir] = false; btn.classList.remove("active"); });
+  btn.addEventListener("pointercancel", () => { state.input[dir] = false; btn.classList.remove("active"); });
+});
+
+document.getElementById("start-btn").addEventListener("click", () => {
+  document.getElementById("overlay").classList.add("hidden");
+  state.running = true;
+  buildLevel(1, "Level 1 — Find 3 keys!");
+});
+
+let last = performance.now();
+function loop(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+
+  if (state.running) update(dt, now * 0.001);
+  render(now * 0.001);
+  requestAnimationFrame(loop);
+}
+
+function update(dt, t) {
+  const p = state.player;
+  if (state.hitCooldown > 0) state.hitCooldown -= dt;
+
+  // Flashlight battery
+  if (state.flashlight && state.battery > 0) {
+    state.battery = Math.max(0, state.battery - dt * 2.4);
+    if (state.battery === 0) {
+      state.flashlight = false;
+      document.getElementById("btn-light").classList.remove("on");
+    }
+  } else if (!state.flashlight) {
+    state.battery = Math.min(100, state.battery + dt * 6);
+  }
+
+  let dx = (state.input.right ? 1 : 0) - (state.input.left ? 1 : 0);
+  let dy = (state.input.down ? 1 : 0) - (state.input.up ? 1 : 0);
+  const moving = dx !== 0 || dy !== 0;
+
+  let speed = 165;
+  if (state.crouch) speed = 95;
+  else if (state.sprint && state.stamina > 2 && moving) {
+    speed = 250;
+    state.stamina = Math.max(0, state.stamina - dt * 28);
+  } else {
+    state.stamina = Math.min(100, state.stamina + dt * 16);
+  }
+
+  if (moving) {
+    const len = Math.hypot(dx, dy);
+    dx /= len; dy /= len;
+    p.angle = Math.atan2(dy, dx);
+    const nx = Math.max(20, Math.min(WORLD.w - 20, p.x + dx * speed * dt));
+    const ny = Math.max(20, Math.min(WORLD.h - 20, p.y + dy * speed * dt));
+    if (!isWallHit(nx, p.y, p.r)) p.x = nx;
+    if (!isWallHit(p.x, ny, p.r)) p.y = ny;
+  }
+
+  // Keys pickup
+  for (const k of state.keys) {
+    if (!k.got && Math.hypot(p.x - k.x, p.y - k.y) < p.r + 14) {
+      k.got = true;
+      state.keysCollected++;
+      showToast(state.keysCollected === state.keysNeeded ? "GATE UNLOCKED! Go North!" : `Key ${state.keysCollected}/${state.keysNeeded}`);
+    }
+  }
+
+  // Exit Gate
+  if (state.keysCollected >= state.keysNeeded &&
+      p.x > EXIT_GATE.x && p.x < EXIT_GATE.x + EXIT_GATE.w &&
+      p.y < EXIT_GATE.y + EXIT_GATE.h + 18) {
+    if (state.level >= 10) {
+      endGame("ESCAPED!", "You beat all 10 floors of The Quiet Hall.");
+      return;
+    } else {
+      buildLevel(state.level + 1, `Level ${state.level + 1} — Keys: ${Math.min(12, state.level + 3)}`);
+    }
+  }
+
+  // Enemies AI
+  const playerSafe = inVent(p.x, p.y);
+  const detectRange = (state.flashlight ? 420 : 210) * (state.crouch ? 0.6 : 1.0);
+
+  for (const e of state.enemies) {
+    const dist = Math.hypot(p.x - e.x, p.y - e.y);
+    let tx = e.x, ty = e.y;
+    if (!playerSafe && dist < detectRange) {
+      const ang = Math.atan2(p.y - e.y, p.x - e.x);
+      tx = e.x + Math.cos(ang) * e.baseSpd * dt;
+      ty = e.y + Math.sin(ang) * e.baseSpd * dt;
+    } else {
+      const patrolAng = t * 0.7 + e.r;
+      tx = e.x + Math.cos(patrolAng) * (e.baseSpd * 0.45) * dt;
+      ty = e.y + Math.sin(patrolAng * 0.8) * (e.baseSpd * 0.45) * dt;
+    }
+    tx = Math.max(24, Math.min(WORLD.w - 24, tx));
+    ty = Math.max(24, Math.min(WORLD.h - 24, ty));
+    if (!isWallHit(tx, e.y, e.r)) e.x = tx;
+    if (!isWallHit(e.x, ty, e.r)) e.y = ty;
+
+    if (!playerSafe && state.hitCooldown <= 0 && Math.hypot(p.x - e.x, p.y - e.y) < p.r + e.r) {
+      if (e.dmg === "RESET") {
+        // Megumi one-hit sends you straight back to Level 1
+        buildLevel(1, "MEGUMI HIT YOU! Sent back to Level 1.");
+        return;
+      } else {
+        state.hp -= e.dmg;
+        state.hitCooldown = 1.1;
+        showToast(`${e.name} hit you! (-${e.dmg}%)`);
+        if (state.hp <= 0) {
+          endGame("CAUGHT", `${e.name} caught you on Level ${state.level}.`);
+          return;
+        }
+      }
+    }
+  }
+
+  updateHUD();
+}
+
+function render(t) {
+  ctx.fillStyle = "#040711";
+  ctx.fillRect(0, 0, W, H);
+
+  const camX = Math.max(0, Math.min(WORLD.w - W, state.player.x - W / 2));
+  const camY = Math.max(0, Math.min(WORLD.h - H, state.player.y - H / 2));
+
+  ctx.save();
+  ctx.translate(-camX, -camY);
+
+  // Marble grid floor
+  ctx.strokeStyle = "rgba(148,163,184,0.08)";
+  ctx.lineWidth = 1;
+  for (let x = 0; x <= WORLD.w; x += 60) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WORLD.h); ctx.stroke();
+  }
+  for (let y = 0; y <= WORLD.h; y += 60) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD.w, y); ctx.stroke();
+  }
+
+  // Border
+  ctx.strokeStyle = "rgba(56,189,248,0.35)";
+  ctx.lineWidth = 4;
+  ctx.strokeRect(2, 2, WORLD.w - 4, WORLD.h - 4);
+
+  // Exit Gate
+  const unlocked = state.keysCollected >= state.keysNeeded;
+  ctx.fillStyle = unlocked ? "rgba(74, 222, 128, 0.85)" : "rgba(239, 68, 68, 0.55)";
+  ctx.fillRect(EXIT_GATE.x, EXIT_GATE.y, EXIT_GATE.w, EXIT_GATE.h);
+
+  // Escape Vents
+  for (const v of VENTS) {
+    ctx.fillStyle = "rgba(45, 212, 191, 0.18)";
+    ctx.strokeStyle = "#2dd4bf";
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(v.x, v.y, v.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+  }
+
+  // Pillars / Walls
+  ctx.fillStyle = "#111827";
+  ctx.strokeStyle = "#334155";
+  ctx.lineWidth = 2;
+  for (const w of WALLS) {
+    ctx.fillRect(w.x, w.y, w.w, w.h);
+    ctx.strokeRect(w.x, w.y, w.w, w.h);
+  }
+
+  // Keys
+  for (const k of state.keys) {
+    if (k.got) continue;
+    ctx.save();
+    ctx.fillStyle = "#facc15";
+    ctx.shadowColor = "#facc15";
+    ctx.shadowBlur = 14;
+    ctx.beginPath(); ctx.arc(k.x, k.y, 7 + Math.sin(t * 4) * 1.5, 0, Math.PI * 2); ctx.fill();
+    ctx.restore();
+  }
+
+  // Enemies
+  for (const e of state.enemies) {
+    ctx.save();
+    ctx.fillStyle = e.color;
+    ctx.shadowColor = e.color;
+    ctx.shadowBlur = e.name === "Megumi" ? 22 : 14;
+    ctx.beginPath(); ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2); ctx.fill();
+    if (e.name === "Megumi") {
+      ctx.strokeStyle = "rgba(250,204,21,0.65)";
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(e.x, e.y, e.r + 6 + Math.sin(t * 5) * 3, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  // Flashlight cone
+  if (state.flashlight) {
+    ctx.save();
+    ctx.translate(state.player.x, state.player.y);
+    ctx.rotate(state.player.angle);
+    const g = ctx.createRadialGradient(0, 0, 8, 0, 0, 240);
+    g.addColorStop(0, "rgba(224,242,254,0.28)");
+    g.addColorStop(1, "rgba(224,242,254,0)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 240, -0.45, 0.45);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Player
+  ctx.fillStyle = inVent(state.player.x, state.player.y) ? "#2dd4bf" : "#e0f2fe";
+  ctx.beginPath();
+  ctx.arc(state.player.x, state.player.y, state.player.r, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+
+  // Mini-map
+  mctx.clearRect(0, 0, 120, 120);
+  const s = 120 / WORLD.w;
+  mctx.fillStyle = "#334155";
+  for (const w of WALLS) mctx.fillRect(w.x * s, w.y * s, w.w * s, w.h * s);
+  mctx.fillStyle = unlocked ? "#4ade80" : "#ef4444";
+  mctx.fillRect(EXIT_GATE.x * s, EXIT_GATE.y * s, EXIT_GATE.w * s, 4);
+  mctx.fillStyle = "#2dd4bf";
+  for (const v of VENTS) { mctx.beginPath(); mctx.arc(v.x * s, v.y * s, 2.5, 0, Math.PI * 2); mctx.fill(); }
+  mctx.fillStyle = "#facc15";
+  for (const k of state.keys) if (!k.got) { mctx.beginPath(); mctx.arc(k.x * s, k.y * s, 2, 0, Math.PI * 2); mctx.fill(); }
+  for (const e of state.enemies) {
+    mctx.fillStyle = e.color;
+    mctx.beginPath(); mctx.arc(e.x * s, e.y * s, e.name === "Megumi" ? 3.5 : 2.6, 0, Math.PI * 2); mctx.fill();
+  }
+  mctx.fillStyle = "#fff";
+  mctx.beginPath(); mctx.arc(state.player.x * s, state.player.y * s, 3, 0, Math.PI * 2); mctx.fill();
+}
+
+buildLevel(1);
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
